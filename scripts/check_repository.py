@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -48,7 +48,11 @@ def _public_files(root: Path) -> list[Path]:
             for path in root.rglob("*")
             if path.is_file() and not any(part in SKIPPED_DIRECTORIES for part in path.parts)
         )
-    return [root / item.decode("utf-8", errors="surrogateescape") for item in tracked.split(b"\0") if item]
+    return [
+        root / item.decode("utf-8", errors="surrogateescape")
+        for item in tracked.split(b"\0")
+        if item
+    ]
 
 
 def check_repository(root: Path) -> list[str]:

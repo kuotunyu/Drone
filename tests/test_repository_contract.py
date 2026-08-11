@@ -6,14 +6,20 @@ import pytest
 from scripts.check_repository import check_repository
 
 
-def write_notebook(path: Path, *, output: bool = False, executed: bool = False, source: str = "") -> None:
+def write_notebook(
+    path: Path, *, output: bool = False, executed: bool = False, source: str = ""
+) -> None:
     notebook = {
         "cells": [
             {
                 "cell_type": "code",
                 "execution_count": 1 if executed else None,
                 "metadata": {},
-                "outputs": ([{"output_type": "stream", "name": "stdout", "text": ["x"]}] if output else []),
+                "outputs": (
+                    [{"output_type": "stream", "name": "stdout", "text": ["x"]}]
+                    if output
+                    else []
+                ),
                 "source": [source],
             }
         ],
