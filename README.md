@@ -1,179 +1,119 @@
-# Drone
+# Drone — UAV Object Detection Competition Case Study
 
-競賽網址：https://tbrain.trendmicro.com.tw/Competitions/Details/25
+A preserved and security-cleaned account of a 2022 T-Brain competition project for counting vehicles and people in UAV imagery. The project used YOLOv7-W6, transfer learning, domain-specific anchor analysis, and a four-stage training sequence. This repository is a historical engineering case study, not a current production detector.
 
+## Competition result
 
-## 參賽成績
-Team:TEAM_2724  
-Member: Tun-yu  
-Rank: **18th** / 236 Teams   
-Private Leaderboard Hmean_TIOU : 0.73922
+### Owner-reported evidence
 
+| Item | Reported result | Evidence boundary |
+|---|---:|---|
+| Team | `TEAM_2724` | Historical repository record |
+| Private leaderboard | **18 / 236 teams** | Owner-reported rank; the official page independently confirms 236 participating teams |
+| Private Hmean_TIoU | **0.73922** | Owner-reported score; no immutable leaderboard export is available in this repository |
 
-## CV Task:物件偵測  
-將無人機視角的圖片做物件偵測，框出 「小型車」、「大型車」、「人」、「機車」這幾個類別  
-input:  
-<img src="./figure/input_img.png" width="700" alt="input原圖"/>
+The [official T-Brain competition page](https://tbrain.trendmicro.com.tw/Competitions/Details/25) confirms the UAV vehicle-and-crowd counting task, 236 participating teams, the private-leaderboard protocol, and the requirement for top teams to submit reproducible code and reports. It does not currently expose `TEAM_2724` in a stable, unauthenticated page, so the rank and score are deliberately not presented as independently verified.
 
-output:  
-<img src="./figure/output_img.png" width="700" alt="output預測圖片"/>
+## Four-stage method
 
-## Dataset
+1. **Source-domain pretraining** — fine-tune YOLOv7-W6 on VisDrone aerial imagery to learn small, dense objects from an overhead view.
+2. **Target-domain adaptation** — fine-tune on the competition training split using four target classes: car, high-occupancy vehicle, person, and motorcycle.
+3. **Mixed-domain rehearsal** — revisit VisDrone with selected target-domain examples to reduce catastrophic forgetting and improve viewpoint robustness.
+4. **Final target refinement and inference** — fine-tune on the target domain, generate detections, and convert them to the competition submission format.
 
-1.   [比賽官方提供的 Dataset](https://tbrain.trendmicro.com.tw/Competitions/Details/25)
-2.   [外部資源-VisDrone Dataset](https://github.com/VisDrone/VisDrone-Dataset)
-  
-## 訓練流程
+The four notebooks (`Step1.ipynb` through `Step4.ipynb`) preserve this 2022 workflow. Their outputs, personal paths, and private asset identifiers have been removed. They are method records, not one-click training artifacts.
 
- step1: [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1-RwWhtqdBMtCI226RUF_BpXLFYLewwYt?usp=sharing)
+## Anchor analysis
 
- step2: [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1m2ie2S5gNybBC9RhVMmHyge8_XYzmlCS?usp=sharing)
+The target data contains many small objects, so default COCO anchors were not assumed to be optimal. Bounding-box dimensions were normalized, clustered with IoU-distance k-means, sorted by area, and mapped to the four YOLOv7-W6 detection scales.
 
-   step3: [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1JVfrnnpC6W3X3Yu1a53eN0xMh3OwsEZN?usp=sharing)
+![Anchor clusters](figure/anchor2.jpg)
 
-   step4&Output: [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1QIcEhmJzFcMCfSqRyzZKm5JLr4Dqz0qN?usp=sharing)
+The rescued utility now makes this analysis deterministic: it uses an explicit random seed, median updates, bounded iteration, deterministic empty-cluster recovery, and tested input validation.
 
+## Reviewable engineering path
 
-## 安裝環境   
-[requirements](https://github.com/WongKinYiu/yolov7/blob/main/requirements.txt)
+The small utility package is the reproducible review path. It does not require a GPU, dataset, model weight, or network access after installation.
 
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
+python -m ruff check .
+python scripts/check_repository.py
 ```
-pip install -r requirements.txt
+
+Convert the competition's `class,left,top,width,height` labels to normalized YOLO labels:
+
+```bash
+python to_yolo.py \
+  --images-dir /authorized/images \
+  --labels-dir /authorized/labels \
+  --output-dir /tmp/yolo-labels
 ```
 
+Export normalized labels to Pascal VOC XML:
 
-## Yolo格式
-把Raw data的label整理成Yolo格式  
-左: 原本的Raw data label寫法為 類別idx,左上x, 左上y, 寬度W, 高度H  
-右: 希望轉成的Yolo標準格式寫法為 類別idx 中心點x 中心點y 寬度W 高度H  
-=> 除了類別idx之外的數字都要經過 normalization，以及把分隔符號從逗號變成空格
-<img src="./figure/Yolo_format.png" width="600" alt="Yolo格式前後"/>
-
-執行之前先確認:
-img資料夾: 所有的圖片(做normalization需要得知原圖的寬、高)  
-label資料夾: 所有圖片對應的txt檔(比賽官方給的格式)  
-new_label資料夾 : 目前是空的資料夾，準備接轉檔後yolo格式的一堆txt 
-    
+```bash
+python mytxt2xml.py \
+  --images-dir /authorized/images \
+  --labels-dir /tmp/yolo-labels \
+  --output-dir /tmp/voc \
+  --class-map 0=car --class-map 1=hov --class-map 2=person --class-map 3=motorcycle
 ```
-python to_yolo.py
+
+Generate deterministic anchors:
+
+```bash
+python myanchors.py \
+  --annotations-dir /tmp/voc \
+  --input-width 1280 --input-height 1280 \
+  --clusters 12 --seed 0 \
+  --output /tmp/yolo_anchors.txt
 ```
-為了方便起見，先把圖片和label整理成這種架構。    
-<img src="./figure/001.png" width="400" alt="資料整理"/>
 
-## 取得Anchor box尺寸
-目標: 取得自己的Dataset的Anchor box尺寸  
-注意: 此時txt已經是Yolo格式  
-動機: 在這次比賽中希望求出屬於本次比賽Dataset的Anchor box，為了方便起見，要把label轉成XML格式
+## Historical environment
 
-第1步: 取得XML格式的label
-由於目前只有TXT檔(Yolo格式)的label，為了等一下方便起見這邊要把TXT檔轉成XML檔  
+- Python and PyTorch in Google Colab, circa 2022
+- YOLOv7-W6 at pinned upstream commit `9a00c173a44bfcf3a58cc2a60e37deb6a1fb9e03` (`v0.1` era)
+- 1280 × 1280 training resolution
+- VisDrone plus separately authorized T-Brain competition data
+- Weights & Biases was used historically; notebook logging is now disabled by default
 
-##### 注意參數 
-file_dir : 有一堆原圖+對應TXT檔(Yolo格式) 的路徑 
-可以設定classmap在生成的XML檔印出類別名稱(不影響後續找Anchor box)，不特別設定的話可以XML上面印出類別index。
+Exact historical training reproduction requires compatible legacy CUDA/PyTorch packages, separately obtained data, and model weights. The current CI validates only the extracted utilities and public-repository contracts.
+
+## Historical qualitative artifact
+
+The existing `mydemo` Release preserves a 2022 stock-video inference comparison. The input was described in the original record as Coverr footage; the exact clip and creator metadata were not retained, so this artifact is not used as quantitative evidence.
+
+| Input | Historical inference |
+|---|---|
+| ![Historical input](https://github.com/kuotunyu/Drone/releases/download/mydemo/demo.gif) | ![Historical inference](https://github.com/kuotunyu/Drone/releases/download/mydemo/output.gif) |
+
+## Data and third-party boundaries
+
+This repository does **not** distribute T-Brain or VisDrone images/labels, competition test data, checkpoints, pretrained weights, or ONNX exports. Users must obtain every external asset from its authorized source and comply with its own terms. YOLOv7 is GPL-3.0; the historical notebooks contain YOLOv7-derived material, so this repository is released under GPL-3.0-only. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the complete boundary.
+
+## Non-production limitations
+
+- No current model or weight is distributed, so this repository is not a deployable detector.
+- The owner-reported leaderboard result cannot be regenerated from public assets alone.
+- There is no latency, robustness, drift, fairness, or operational monitoring evaluation.
+- The historical data protocol was competition-oriented, not designed for safety-critical traffic analytics.
+- The GIF is qualitative only and must not be interpreted as benchmark evidence.
+
+## Repository structure
+
+```text
+Step1.ipynb ... Step4.ipynb   sanitized historical method record
+src/drone_competition_tools/  tested label, XML, and anchor utilities
+to_yolo.py                    competition-label conversion CLI
+mytxt2xml.py                  Pascal VOC export CLI
+myanchors.py                  deterministic anchor-analysis CLI
+scripts/check_repository.py   privacy and public-artifact contract
+tests/                        offline unit and repository-contract tests
+figure/                       historical diagrams and aggregate plots
 ```
-python mytxt2xml.py
-```
-執行完會一張一張慢慢跑，如果太快的話很可能是路徑不對或副檔名指定錯，最後如果順利的話會生成對應的XML檔
 
+## License
 
-第2步: 用分群方法取得自己的Dataset的Anchor box尺寸  
-目前已經得到所有Dataset圖片 label的XML檔，這步會用k-means的方法求出k個群中心點，得到一組針對此Dataset的Anchor box，提供之後訓練Yolo模型時使用。  
-
-##### 注意參數    
-input_shape : 圖片大小，最好跟之後訓練、推論的大小一致  
-anchors_num : 就是k-means的 'k'，要分幾群  
-path : 有一堆XML檔所在路徑  
-```
-python myanchors.py
-```
-會印出分群結果  
-<img src="./figure/anchor1.png" width="350" alt="終端機畫面"/>  
-<img src="./figure/anchor2.jpg " width="500" alt="分群結果"/>
-
-  
-還會在當前路徑下生成yolo_anchors.txt 裡面是 k組Anchor box的尺寸，每次分群的結果可能稍微不一樣 可以試試看多執行幾次比對結果。
-  
-這次比賽我總共使用2個dataset，分別是比賽官方提供的無人機dataset和我另外找的VisDrone dataset，我這次使用的是yolov7-w6來訓練，其預設的Anchor box和我用到的2個Dataset求得的Anchor box尺寸相差很大，特別是大物件的Anchor box，可能是無人機視角的關係 不太會有機會出現某物件在圖片中涵蓋大範圍的情形，因此在訓練時我都會修改Anchor box尺寸 將其設定為我針對自己的Dataset用k-means所求得的值。  
-
-最後在正式訓練模型前要先去 yolov7/cfg/training 這個資料夾底下 修改  XX.yaml 檔，把作者訓練的dataset求得的Anchor box尺寸，換成上面得到的針對自己的dataset的Anchor box尺寸。  
-**注意圖片大小(Input size)要和生成的Anchor box對應**
-
-無人機dataset修改Anchor box  
-`!sed -n -e 8p -e 9p -e 10p -e 11p cfg/training/yolov7-w6.yaml`
-```
-!sed -i '8s/19,27,  44,40,  38,94/6,21,  13,14,  11,23/' cfg/training/yolov7-w6.yaml
-!sed -i '9s/96,68,  86,152,  180,137/18,23,  13,34,  30,26/' cfg/training/yolov7-w6.yaml
-!sed -i '10s/140,301,  303,264,  238,542/22,37,  17,53,  22,71/' cfg/training/yolov7-w6.yaml
-!sed -i '11s/436,615,  739,380,  925,792/40,39,  37,67,  77,91/' cfg/training/yolov7-w6.yaml
-```
-`!sed -n -e 8p -e 9p -e 10p -e 11p cfg/training/yolov7-w6.yaml`
-  
-  
-VisDrone dataset修改Anchor box  
-`!sed -n -e 8p -e 9p -e 10p -e 11p cfg/training/yolov7-w6.yaml`
-```
-!sed -i '8s/19,27,  44,40,  38,94/4,9, 5,16, 6,25/' cfg/training/yolov7-w6.yaml
-!sed -i '9s/96,68,  86,152,  180,137/11,14, 10,35, 16,27/' cfg/training/yolov7-w6.yaml
-!sed -i '10s/140,301,  303,264,  238,542/25,19, 19,51, 37,35/' cfg/training/yolov7-w6.yaml
-!sed -i '11s/436,615,  739,380,  925,792/34,82, 64,58, 97,130/' cfg/training/yolov7-w6.yaml
-```
-`!sed -n -e 8p -e 9p -e 10p -e 11p cfg/training/yolov7-w6.yaml`
-
-
-## 比賽使用模型架構
-
-Reference :  [yolov7-w6的yaml](https://github.com/WongKinYiu/yolov7/blob/main/cfg/training/yolov7-w6.yaml)
-  
-<img src="./figure/w6_1.png" width="1000" alt="模型架構"/>
-<img src="./figure/w6_2.png " width="900" alt="補充"/>
-
-## 詳細訓練流程
-#### step1: 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1-RwWhtqdBMtCI226RUF_BpXLFYLewwYt?usp=sharing)  
- 在VisDrone dataset訓練80個epoch 希望可以學習到無人機視角做特徵提取。 
-
-
-#### step2: 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1m2ie2S5gNybBC9RhVMmHyge8_XYzmlCS?usp=sharing)  
-<img src="./figure/step2_1.png" width="1000" alt="step2 loss"/>
-<img src="./figure/step2_2.png" width="1000" alt="表現"/> 
- 用比賽的Dataset訓練80個epoch 發現mAP表現不太好 特別是 ’人’ 和 ’機車’ 這兩個類別的預測情形不太好嚴重拉低了mAP。
-
-
-#### step3: 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1JVfrnnpC6W3X3Yu1a53eN0xMh3OwsEZN?usp=sharing)  
-把VisDrone dataset的類別做一些修改 刪除一些不相關的類別並把類別做一些濃縮變成跟比賽的Dataset的類別一樣，像是VisDrone dataset有細分走在路上的行人和坐著的人，有細分普通的小轎車和休旅車，我認為細分這些對於在訓練比賽的Dataset可能有反效果，所以就把VisDrone dataset的類別給暴力濃縮了。
-
-#### step4&Output: 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1QIcEhmJzFcMCfSqRyzZKm5JLr4Dqz0qN?usp=sharing)
-<img src="./figure/step4_1.png" width="1000" alt="表現"/>
-<img src="./figure/step4_2.png" width="1000" alt="step2 loss"/>
-<img src="./figure/step4_3.png" width="600" alt="cofusion matrix"/>
-
-## Inference On video
-由於找不到比賽dataset同一視角的無人機視角影片，所以使用[coverr網站](https://coverr.co/)免費的高空俯視短片來Demo。
-
-
-<details><summary> <b>Expand</b> </summary>
-
-```
-python detect.py --weights 'best.pt' \
---img-size 1280 \
---conf-thres 0.4 \
---iou-thres 0.65 \
---device 0 \
---source 'demo.mp4'
-```
-</details>
-Origin:  
-<img src="https://github.com/kuotunyu/Drone/releases/download/mydemo/demo.gif" width="700" alt="input原圖"/>
-  
-Inference:  
-<img src="https://github.com/kuotunyu/Drone/releases/download/mydemo/output.gif" width="700" alt="input原圖"/>
-
-
-
-
-## Reference
-https://github.com/WongKinYiu/yolov7
+Code and repository-authored documentation are licensed under [GPL-3.0-only](LICENSE). External datasets, weights, software, and media retain their own terms and are not relicensed here.
