@@ -1,0 +1,28 @@
+# Python and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Notebook and experiment state
+.ipynb_checkpoints/
+wandb/
+runs/
+
+# Datasets, labels, and model artifacts are intentionally not distributed
+data/
+dataset/
+datasets/
+weights/
+*.pt
+*.pth
+*.onnx
+*.zip
+*.tgz
+*.tar.gz
+
+# Generated utility outputs
+kmeans_for_anchors.jpg
+yolo_anchors.txt
