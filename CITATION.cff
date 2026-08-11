@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use the repository-authored utilities or discuss this case study, cite this software record."
+title: "Drone: UAV Object Detection Competition Case Study"
+type: software
+version: 1.0.0
+date-released: 2026-08-12
+authors:
+  - family-names: "Kuo"
+    given-names: "Tun-Yu"
+    alias: "kuotunyu"
+    email: "61350295+kuotunyu@users.noreply.github.com"
+repository-code: "https://github.com/kuotunyu/Drone"
+url: "https://github.com/kuotunyu/Drone"
+license: GPL-3.0-only
+keywords:
+  - UAV object detection
+  - computer vision
+  - YOLOv7
+  - competition case study

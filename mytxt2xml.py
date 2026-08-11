@@ -1,123 +1,69 @@
-import numpy as np
-import os
+"""Export normalized YOLO labels as Pascal VOC XML annotations."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
 from PIL import Image
-import cv2
+
+from drone_competition_tools.xml_export import (
+    build_voc_annotation,
+    read_yolo_label_file,
+    write_voc_annotation,
+)
+
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
-classmap= {
-    0:'car',
-    1:'hov',
-    2:'person',
-    3:'motorcycle'
-}
-'''
-classmap = {0:'pedestrian',
-            1:'people',
-            2:'bicycle',
-            3:'car',
-            4:'van',
-            5:'truck',
-            6:'tricycle',
-            7:'awning-tricycle',
-            8:'bus',
-            9:'motor'}
-'''
+def parse_class_map(values: list[str]) -> dict[int, str]:
+    class_map: dict[int, str] = {}
+    for value in values:
+        try:
+            raw_id, name = value.split("=", 1)
+            class_id = int(raw_id)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError("class map entries must use ID=NAME") from exc
+        if class_id < 0 or not name.strip():
+            raise argparse.ArgumentTypeError("class IDs must be non-negative and names non-empty")
+        class_map[class_id] = name.strip()
+    return class_map
 
 
-'''create a xml file'''
-out0 = '''<annotation>
-    <folder>%(folder)s</folder>
-    <filename>%(name)s</filename>
-    <path>%(path)s</path>
-    <source>
-        <database>None</database>
-    </source>
-    <size>
-        <width>%(width)d</width>
-        <height>%(height)d</height>
-        <depth>3</depth>
-    </size>
-    <segmented>0</segmented>
-'''
-out1 = '''    <object>
-        <name>%(class)s</name>
-        <pose>Unspecified</pose>
-        <truncated>0</truncated>
-        <difficult>0</difficult>
-        <bndbox>
-            <xmin>%(xmin)d</xmin>
-            <ymin>%(ymin)d</ymin>
-            <xmax>%(xmax)d</xmax>
-            <ymax>%(ymax)d</ymax>
-        </bndbox>
-    </object>
-'''
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--images-dir", type=Path, required=True)
+    parser.add_argument("--labels-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--class-map", action="append", required=True, metavar="ID=NAME")
+    args = parser.parse_args()
+    class_map = parse_class_map(args.class_map)
 
-out2 = '''</annotation>
-'''
+    images = sorted(
+        path for path in args.images_dir.iterdir() if path.suffix.lower() in IMAGE_SUFFIXES
+    )
+    if not images:
+        raise SystemExit(f"No supported images found in {args.images_dir}")
 
+    for image_path in images:
+        label_path = args.labels_dir / f"{image_path.stem}.txt"
+        if not label_path.is_file():
+            raise SystemExit(f"Missing label for {image_path.name}: {label_path}")
+        with Image.open(image_path) as image:
+            width, height = image.size
+        annotation = build_voc_annotation(
+            image_name=image_path.name,
+            image_path=str(image_path),
+            width=width,
+            height=height,
+            boxes=read_yolo_label_file(label_path),
+            class_map=class_map,
+        )
+        write_voc_annotation(annotation, args.output_dir / f"{image_path.stem}.xml")
 
-'''txt to xml'''
-def translate(fdir, lists):
-    source = {}
-    label = {}
-    for png in lists:
-        print(png)
-        if png[-4:] == '.png':
-            image = cv2.imread(png)  # 路徑最好不要有中文
-            h, w, _ = image.shape
-
-            fxml = png.replace('.png', '.xml')
-            fxml = open(fxml, 'w');
-            imgfile = png.split('/')[-1]
-            source['name'] = imgfile
-            source['path'] = png
-            source['folder'] = os.path.basename(fdir)
-
-            source['width'] = w
-            source['height'] = h
-
-            fxml.write(out0 % source)
-            txt = png.replace('.png', '.txt')
-
-            lines = np.loadtxt(txt)  # 讀取txt(已轉成Yolo格式)
-            # print(type(lines))
-
-            if len(np.array(lines).shape) == 1:
-                lines = [lines]
-
-        for box in lines:
-            # print(box.shape)
-            if box.shape != (5,):
-                box = lines
-
-            # 把txt的類別idx轉成 xml上的類別 (需要在檔案中寫好classsmap)
-            label['class'] = classmap[int(box[0])]
-
-            # 把txt的類別idx轉成 xml上的類別idx
-            #label['class'] = str(int(box[0]))
-
-            '''Yolo txt格式的xywh是有歸一化後的數字 這邊要轉回xml格式'''
-            xmin = float(box[1] - 0.5 * box[3]) * w
-            ymin = float(box[2] - 0.5 * box[4]) * h
-            xmax = float(xmin + box[3] * w)
-            ymax = float(ymin + box[4] * h)
-
-            label['xmin'] = xmin
-            label['ymin'] = ymin
-            label['xmax'] = xmax
-            label['ymax'] = ymax
-            fxml.write(out1 % label)
-        fxml.write(out2)
+    print(f"Exported {len(images)} annotations into {args.output_dir}")
+    return 0
 
 
-if __name__ == '__main__':
-    file_dir = "./txt_to_xml"  # 修改
-    lists = []
-    for i in os.listdir(file_dir):
-        if i[-3:] == 'png':   # 注意圖片副檔名
-            lists.append(file_dir + '/' + i)
-            # print(lists)
-    translate(file_dir, lists)
-    print('--------txt to xml Done!!!----------')
-
+if __name__ == "__main__":
+    raise SystemExit(main())

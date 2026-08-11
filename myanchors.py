@@ -1,110 +1,56 @@
-import glob
-import xml.etree.ElementTree as ET
-import matplotlib.pyplot as plt
+"""Cluster Pascal VOC boxes into deterministic YOLO anchor dimensions."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
 import numpy as np
-from tqdm import tqdm
 
-def cas_iou(box, cluster):
-    x = np.minimum(cluster[:, 0], box[0])
-    y = np.minimum(cluster[:, 1], box[1])
-    intersection = x * y
-    area1 = box[0] * box[1]
-    area2 = cluster[:,0] * cluster[:,1]
-    iou = intersection / (area1 + area2 - intersection)
-    return iou
+from drone_competition_tools.anchors import average_iou, kmeans_anchors, load_voc_boxes
 
-def avg_iou(box, cluster):
-    return np.mean([np.max(cas_iou(box[i], cluster)) for i in range(box.shape[0])])
 
-def kmeans(box, k):
-    row = box.shape[0]  # 這張圖有幾個bbox
-    
-    distance = np.empty((row, k))  # 每個bbox的資訊
-    last_clu = np.zeros((row, ))
-    np.random.seed()
-    cluster = box[np.random.choice(row, k, replace = False)]
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--annotations-dir", type=Path, required=True)
+    parser.add_argument("--input-width", type=int, required=True)
+    parser.add_argument("--input-height", type=int, required=True)
+    parser.add_argument("--clusters", type=int, default=12)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--output", type=Path, default=Path("yolo_anchors.txt"))
+    parser.add_argument("--plot", type=Path)
+    args = parser.parse_args()
+    if args.input_width <= 0 or args.input_height <= 0:
+        raise SystemExit("Input dimensions must be positive")
 
-    iter = 0
-    while True:
-        for i in range(row):
-            distance[i] = 1 - cas_iou(box[i], cluster)
-        near = np.argmin(distance, axis=1)
-        if (last_clu == near).all():
-            break
+    boxes = load_voc_boxes(args.annotations_dir)
+    clusters, labels = kmeans_anchors(boxes, args.clusters, args.seed)
+    pixel_clusters = clusters * np.array([args.input_width, args.input_height])
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(
+        ", ".join(f"{round(width)},{round(height)}" for width, height in pixel_clusters) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
-        # 求出每個'群'的中心點
-        for j in range(k):
-            cluster[j] = np.median(
-                box[near == j],axis=0)
+    if args.plot:
+        try:
+            import matplotlib.pyplot as plt
+        except ImportError as exc:
+            raise SystemExit("Install the visualization extra to use --plot") from exc
+        scaled_boxes = boxes * np.array([args.input_width, args.input_height])
+        for cluster_id, center in enumerate(pixel_clusters):
+            members = scaled_boxes[labels == cluster_id]
+            plt.scatter(members[:, 0], members[:, 1], s=8)
+            plt.scatter(center[0], center[1], marker="x", c="black")
+        args.plot.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(args.plot, dpi=150, bbox_inches="tight")
+        plt.close()
 
-        last_clu = near
-        if iter % 5 == 0:
-            print('iter: {:d}. avg_iou:{:.2f}'.format(iter, avg_iou(box, cluster)))
-        iter += 1
-    return cluster, near
+    print(f"Average best-anchor IoU: {average_iou(boxes, clusters):.4f}")
+    print(f"Wrote {args.clusters} anchors to {args.output}")
+    return 0
 
-def load_data(path):
-    data = []
 
-    # 用迴圈隊每個XML都找到該張圖中的bbox
-    for xml_file in tqdm(glob.glob('{}/*xml'.format(path))):
-        tree    = ET.parse(xml_file)
-        height  = int(tree.findtext('./size/height'))
-        width   = int(tree.findtext('./size/width'))
-        if height<=0 or width<=0:
-            continue
-        
-        # 該個物件的寬、高
-        for obj in tree.iter('object'):
-            xmin = int(float(obj.findtext('bndbox/xmin'))) / width
-            ymin = int(float(obj.findtext('bndbox/ymin'))) / height
-            xmax = int(float(obj.findtext('bndbox/xmax'))) / width
-            ymax = int(float(obj.findtext('bndbox/ymax'))) / height
-
-            xmin = np.float64(xmin)
-            ymin = np.float64(ymin)
-            xmax = np.float64(xmax)
-            ymax = np.float64(ymax)
-            # 慢慢得到每個GT bbox的寬高
-            data.append([xmax - xmin, ymax - ymin])
-    return np.array(data)
-
-if __name__ == '__main__':
-    np.random.seed(0)
-    input_shape = [1280, 1280] # 大小最好跟訓練、推論時都設一樣
-    anchors_num = 12  # 要有幾個"群"中心
-
-    # 修改:XML檔所在路徑
-    path        = './Annotations'
-
-    print('Load xmls.')
-    data = load_data(path)
-    print('Load xmls done.')
-    
-    print('K-means boxes.')
-    cluster, near   = kmeans(data, k = anchors_num)
-    print('K-means boxes done.')
-    data            = data * np.array([input_shape[1], input_shape[0]])
-    cluster         = cluster * np.array([input_shape[1], input_shape[0]])
-
-    # 視覺化
-    for j in range(anchors_num):
-        plt.scatter(data[near == j][:,0], data[near == j][:,1])
-        plt.scatter(cluster[j][0], cluster[j][1], marker='x', c='black')
-    plt.savefig("kmeans_for_anchors.jpg")
-    plt.show()
-    print('Save kmeans_for_anchors.jpg in root dir.')
-
-    cluster = cluster[np.argsort(cluster[:, 0] * cluster[:, 1])]
-    print('avg_ratio:{:.2f}'.format(avg_iou(data, cluster)))
-    print(cluster)
-
-    f = open("yolo_anchors.txt", 'w')
-    row = np.shape(cluster)[0]
-    for i in range(row):
-        if i == 0:
-            x_y = "%d,%d" % (cluster[i][0], cluster[i][1])
-        else:
-            x_y = ", %d,%d" % (cluster[i][0], cluster[i][1])
-        f.write(x_y)
-    f.close()
+if __name__ == "__main__":
+    raise SystemExit(main())
