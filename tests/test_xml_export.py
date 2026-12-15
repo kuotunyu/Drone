@@ -3,6 +3,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
+from drone_competition_tools.labels import convert_label_file
 from drone_competition_tools.xml_export import (
     build_voc_annotation,
     read_yolo_label_file,
@@ -71,3 +72,23 @@ def test_annotation_contains_expected_object() -> None:
     assert root.findtext("object/name") == "person"
     assert root.findtext("object/bndbox/xmin") == "40"
     assert ET.tostring(root, encoding="unicode").startswith("<annotation>")
+
+
+@pytest.mark.parametrize("width,height", [(100, 200), (1920, 1080), (641, 479)])
+def test_integer_edges_survive_label_file_round_trip(
+    tmp_path: Path, width: int, height: int
+) -> None:
+    source = tmp_path / "input.txt"
+    output = tmp_path / "labels.txt"
+    source.write_text("0,10,20,30,40\n1,7,3,1,1\n", encoding="utf-8")
+    convert_label_file(source, output, width, height)
+    assert [
+        yolo_box_to_voc(box, width=width, height=height)
+        for box in read_yolo_label_file(output)
+    ] == [(0, 10, 20, 40, 60), (1, 7, 3, 8, 4)]
+
+
+def test_fractional_edges_still_round_outward() -> None:
+    assert yolo_box_to_voc(
+        (1, 0.5, 0.5, 0.2000000001, 0.2000000001), width=100, height=100
+    ) == (1, 39, 39, 61, 61)

@@ -44,10 +44,20 @@ def yolo_box_to_voc(box: YoloBox, width: int, height: int) -> VocBox:
     ):
         raise ValueError("box values must be finite with positive width and height")
 
-    xmin = max(0, math.floor((center_x - box_width / 2) * width))
-    ymin = max(0, math.floor((center_y - box_height / 2) * height))
-    xmax = min(width, math.ceil((center_x + box_width / 2) * width))
-    ymax = min(height, math.ceil((center_y + box_height / 2) * height))
+    def pixel_span(center: float, extent: float, size: int) -> tuple[int, int]:
+        # Normalization and scaling can move integer edges by a few floating-point
+        # steps. Snap only within that error budget, then round fractions outward.
+        lo = (center - extent / 2) * size
+        hi = (center + extent / 2) * size
+        tolerance = 2 * math.ulp(float(size))
+        left = round(lo) if abs(lo - round(lo)) <= tolerance else math.floor(lo)
+        right = round(hi) if abs(hi - round(hi)) <= tolerance else math.ceil(hi)
+        if left == right and lo < hi:
+            left, right = math.floor(lo), math.ceil(hi)
+        return max(0, left), min(size, right)
+
+    xmin, xmax = pixel_span(center_x, box_width, width)
+    ymin, ymax = pixel_span(center_y, box_height, height)
     if xmin >= xmax or ymin >= ymax:
         raise ValueError("box has zero area after clamping to image bounds")
     return class_id, xmin, ymin, xmax, ymax

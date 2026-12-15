@@ -7,14 +7,14 @@ name = "drone-competition-tools"
 version = "1.0.0"
 description = "Reproducible label and anchor utilities from a 2022 UAV detection competition project"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "GPL-3.0-only" }
 authors = [
   { name = "kuotunyu", email = "61350295+kuotunyu@users.noreply.github.com" },
 ]
 dependencies = [
   "numpy>=1.23,<3",
-  "Pillow>=9,<13",
+  "Pillow>=13,<14",
 ]
 
 [project.optional-dependencies]
