@@ -44,7 +44,7 @@
 
 ## 安裝與可重跑工具
 
-歷史模型訓練使用 2022 年的 Colab、PyTorch 與 YOLOv7 環境。現在可直接重跑的是資料格式、XML 與 Anchor 分析工具，不需要 GPU、資料集或模型權重：
+歷史模型訓練使用 2022 年的 Colab、PyTorch 與 YOLOv7 環境。下列工具需要 Python 3.11 以上與 Pillow 13。現在可直接重跑的是資料格式、XML 與 Anchor 分析工具，不需要 GPU、資料集或模型權重：
 
 ```bash
 python -m pip install -e ".[dev]"

@@ -51,7 +51,7 @@ def normalize_box(
 
 
 def _format_number(value: float) -> str:
-    return format(value, ".10g")
+    return str(int(value)) if float(value).is_integer() else repr(value)
 
 
 def convert_label_file(
