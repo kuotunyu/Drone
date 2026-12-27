@@ -64,3 +64,11 @@ def test_convert_label_file_has_stable_yolo_output(tmp_path: Path) -> None:
         "0 0.25 0.2 0.3 0.2\n"
         "2 0.5 0.5 1 1\n"
     )
+
+
+def test_convert_label_file_cannot_overwrite_the_source(tmp_path: Path) -> None:
+    source = tmp_path / "a.txt"
+    source.write_bytes(b"0,10,10,20,20\n")
+    with pytest.raises(ValueError, match=r"a\.txt"):
+        convert_label_file(source, source, width=100, height=100)
+    assert source.read_bytes() == b"0,10,10,20,20\n"

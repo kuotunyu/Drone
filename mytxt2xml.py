@@ -5,15 +5,12 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from PIL import Image
-
+from drone_competition_tools.batch import convert_batch, plan_batch
 from drone_competition_tools.xml_export import (
     build_voc_annotation,
     read_yolo_label_file,
     write_voc_annotation,
 )
-
-IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
 def parse_class_map(values: list[str]) -> dict[int, str]:
@@ -39,29 +36,23 @@ def main() -> int:
     args = parser.parse_args()
     class_map = parse_class_map(args.class_map)
 
-    images = sorted(
-        path for path in args.images_dir.iterdir() if path.suffix.lower() in IMAGE_SUFFIXES
-    )
-    if not images:
-        raise SystemExit(f"No supported images found in {args.images_dir}")
+    jobs = plan_batch(args.images_dir, args.labels_dir, args.output_dir, ".xml")
 
-    for image_path in images:
-        label_path = args.labels_dir / f"{image_path.stem}.txt"
-        if not label_path.is_file():
-            raise SystemExit(f"Missing label for {image_path.name}: {label_path}")
-        with Image.open(image_path) as image:
-            width, height = image.size
+    def write_xml(image: Path, label: Path, target: Path, width: int, height: int) -> int:
+        boxes = read_yolo_label_file(label)
         annotation = build_voc_annotation(
-            image_name=image_path.name,
-            image_path=str(image_path),
+            image_name=image.name,
+            image_path=str(image),
             width=width,
             height=height,
-            boxes=read_yolo_label_file(label_path),
+            boxes=boxes,
             class_map=class_map,
         )
-        write_voc_annotation(annotation, args.output_dir / f"{image_path.stem}.xml")
+        write_voc_annotation(annotation, target)
+        return len(boxes)
 
-    print(f"Exported {len(images)} annotations into {args.output_dir}")
+    convert_batch(jobs, write_xml)
+    print(f"Exported {len(jobs)} annotations into {args.output_dir}")
     return 0
 
 

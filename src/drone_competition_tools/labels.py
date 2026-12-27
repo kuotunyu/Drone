@@ -63,6 +63,8 @@ def convert_label_file(
     """Convert one competition label file and return the number of boxes written."""
     source_path = Path(source)
     destination_path = Path(destination)
+    if destination_path.exists() and destination_path.samefile(source_path):
+        raise ValueError(f"Output would overwrite source label: {source_path}")
     converted: list[YoloBox] = []
 
     for line_number, line in enumerate(source_path.read_text(encoding="utf-8").splitlines(), 1):
